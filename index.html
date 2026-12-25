@@ -77,7 +77,7 @@ input,textarea{font:700 18px/1.3 Figtree,system-ui,sans-serif;width:100%;min-hei
 .slim{min-height:44px;padding:8px 16px;font-size:16px;box-shadow:none;background:var(--sun)}.slim.bin{background:#e9e4ec}.dim>span{opacity:.45}.sw{flex:none;position:relative;width:58px;min-height:34px;padding:0;border-radius:99px;background:#9a93a3;box-shadow:none}.sw::after{content:"";position:absolute;top:4px;left:4px;width:26px;height:26px;border-radius:50%;background:#fff;transition:left .15s}.sw[aria-checked=true]{background:#0c8a4d}.sw[aria-checked=true]::after{left:28px}.sw::before{content:"";position:absolute;inset:-6px}
 .ex .sw{margin-left:4px}.voice{text-align:center;font-size:19px;background:#0003;border-radius:16px;padding:10px 14px}.voice b{white-space:normal}
 details summary{font-weight:700;padding:12px 0;cursor:pointer;min-height:44px}
-.url{font-size:19px;white-space:nowrap}
+.url{font-size:19px;white-space:nowrap}.long{white-space:normal;overflow-wrap:anywhere;font-size:17px}.live p{margin:0 0 10px}#tvc{text-transform:uppercase;text-align:center;letter-spacing:.12em;min-width:0;color:#1b1024}#tvc::placeholder{text-transform:none;letter-spacing:0}
 .tv .bubble{padding:14px 18px;margin-bottom:12px;border-radius:20px}.tv .bubble .gib{font-size:calc(var(--s)*.5cqw)}.tv .kind{margin-bottom:2px}.tv .buzz,.tv .buzz.less{width:min(84vw,400px,42vh)}.tv .buzz span{font-size:min(8vw,36px,5vh)}
 #typer{position:fixed;z-index:6;inset:0;margin:0;background:var(--g);color:var(--on);display:grid;align-content:start;gap:14px;padding:max(20px,env(safe-area-inset-top)) max(18px,calc(50vw - 292px));font-size:19px}#typer.off{opacity:0;pointer-events:none;z-index:-2}#tg{font-size:clamp(28px,8.6vw,46px)}#due{float:right;font-size:30px}#ti{font-size:24px}
 .stay{position:sticky;bottom:12px;z-index:2}
@@ -589,10 +589,17 @@ let lock;const awake=async()=>{try{if(live&&(!lock||lock.released))lock=await na
    the host's phone, and only one of them speaks: the TV if its sound is on, otherwise the phone. */
 var VOX={"start": 1, "card": 5, "buzz": 3, "judge": 2, "right": 4, "wrong": 4, "hint": 2, "letters": 2, "none": 3, "board": 1, "last": 1, "solo": 1, "lose": 2, "lastlife": 1, "streak": 2, "life": 1, "over": 1, "record": 1, "win": 1, "hello": 1, "hot": 2, "push": 3, "crowd": 2},voxLast={},voxBusy=0,voxClips={};
 var voxQ=[];
+/* Over home Wi-Fi the clips come one at a time from the host's phone. Online they are all in voice.dat, next to the page:
+   four bytes of header length, a JSON list of name:[start,size], then the MP3s back to back. */
+var voxNet=!(location.protocol==='http:'&&/^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/.test(location.hostname)),voxPack=null,voxWait=null,voxTries=0;
+function voxLoad(cb){if(voxPack||(!voxWait&&voxTries>3)){if(cb)cb(voxPack);return}if(voxWait){if(cb)voxWait.push(cb);return}voxWait=cb?[cb]:[];voxTries++;
+  var x=new XMLHttpRequest(),fin=function(){var w=voxWait;voxWait=null;for(var i=0;i<w.length;i++)w[i](voxPack)};x.open('GET','voice.dat');x.responseType='arraybuffer';x.onerror=fin;
+  x.onload=function(){try{if(x.status===200){var b=x.response,n=new DataView(b).getUint32(0),u=new Uint8Array(b,4,n),s='';for(var i=0;i<n;i++)s+=String.fromCharCode(u[i]);voxPack={at:JSON.parse(s),buf:b,from:4+n}}}catch(e){voxPack=null}fin()};x.send()}
 /* clips load at different speeds, so they queue and always play in the order they were asked for */
 function voxPump(ac){while(voxQ.length&&voxQ[0].buf!==undefined){var c=voxQ.shift();if(!c.buf)continue;var t=Math.max(ac.currentTime+.02,c.at,voxBusy);if(t-c.at>(c.lag||2.5))continue;var n=ac.createBufferSource();n.buffer=c.buf;n.connect(ac.destination);n.start(t);voxBusy=t+c.buf.duration+.08}}
 function clip(ac,name,wait,lag){if(!ac||ac.state!=='running')return;var c={name:name,at:ac.currentTime+(wait||0),lag:lag},end=function(b){if(c.buf!==undefined)return;c.buf=b;if(b)voxClips[name]=b;voxPump(ac)};voxQ.push(c);
   if(voxClips[name])return end(voxClips[name]);
+  if(voxNet)return voxLoad(function(p){var r=p&&p.at[name];if(!r)return end(null);var b=p.buf.slice(p.from+r[0],p.from+r[0]+r[1]),bl=new Blob([b],{type:'audio/mpeg'});ac.decodeAudioData(b,end,function(){end(null);try{new Audio(URL.createObjectURL(bl)).play()}catch(e){}})});
   var x=new XMLHttpRequest();x.open('GET','/vo/'+name+'.mp3');x.responseType='arraybuffer';x.timeout=3000;x.onerror=x.ontimeout=function(){end(null)};
   x.onload=function(){if(x.status!==200)return end(null);ac.decodeAudioData(x.response,end,function(){end(null);try{new Audio('/vo/'+name+'.mp3').play()}catch(e){}})};x.send()}
 function vox(ac,k,wait,lag){var n=VOX[k];if(!n)return;var i=Math.floor(Math.random()*n);if(n>1&&voxLast[k]===i)i=(i+1)%n;voxLast[k]=i;clip(ac,'h'+k+i,wait,lag)}
@@ -685,23 +692,25 @@ function hostGame(n){extra=[];store.set('extra',null);const code=Array.from({len
   begin();commit()}
 const APPV=2;      // raise this when an old app could no longer play with a new one
 function joinGame(code,n,relay){live={code,host:false,relay};S=null;skew=null;begin();store.set('seat',{code,host:false,n,relay,t:Date.now()})}
-function begin(){findAddr();scr='game';startedAt=Date.now();menu=false;plug(live.code,host()?'p':'h',host()?fromPlayer:fromHost);awake();render()}
+function begin(){if(host())store.set('tab',{id:tab,code:live.code});findAddr();scr='game';startedAt=Date.now();menu=false;plug(live.code,host()?'p':'h',host()?fromPlayer:fromHost);awake();render()}
 function onUp(){if(host())push();else post('p',{t:'join',p:me,n:store.get('name'),mic:micOn()})}
-function leave(){if(live){if(host()){post('h',{over:1,gid:S?.gid});toTV({over:1})}else post('p',{t:'bye',p:me})}
+function leave(){if(live){if(host()){post('h',{over:1,gid:S?.gid});toTV({over:1,code:live.code,gid:S?.gid})}else post('p',{t:'bye',p:me})}
   const r=relays;relays=[];wasUp=false;setTimeout(()=>r.forEach(x=>x.end()),400);
   live=null;S=null;menu=false;scr='home';store.set('seat',null);if(location.hash)try{history.replaceState(null,'',location.pathname+location.search)}catch{}
   lock?.release?.().catch(()=>{});render()}
 function push(){sent=Date.now();post('h',{s:S,now:Date.now()});toTV({s:{...S,nomus:S.set.nomus,novo:S.set.novo,card:S.card&&{k:S.card.k,i:S.card.i,g:S.card.g,h:S.hint?S.card.h:'',l:S.hint>1?letters(S.card.a):'',a:S.show?S.card.a:''}},code:live.code,now:Date.now()})}
 /* The TV page at /tv listens on its own channel. The answer is left out until the card is over, so it can't leak. */
 let tvSeen=0;
-function toTV(o){if(OWNER){const t=JSON.stringify(o);relays.forEach(r=>r.send(topic('TV','h'),t));
+const tvc=()=>{const c=store.get('tvc');return !LOCAL&&/^[A-Z]{4}$/.test(c||'')?c:''};      // online, the TV this phone is linked to
+function toTV(o){const id=OWNER?'TV':tvc()?'TV-'+tvc():'';if(!id)return;const t=JSON.stringify({...o,m:uid()});relays.forEach(r=>r.send(topic(id,'h'),t));if(OWNER){
   // tells other phones with the app that there's a game here to join
   const i=o.over?{}:{v:APPV,code:live.code,n:S.players[0]?.n,c:S.players.filter(p=>p.on).length,play:S.phase!=='lobby'};relays.forEach(r=>r.send(topic('GAME','info'),JSON.stringify(i)))}}
-function commit(){S.v++;store.set('seat',{code:live.code,host:true,S,t:Date.now()});push();render()}
+function commit(){S.v++;if(!LOCAL&&!blocked&&(S.set.auto||S.tv))voxLoad();store.set('seat',{code:live.code,host:true,S,t:Date.now()});push();render()}
 function fromHost(m){if(!live)return;
   if(m.over){if(S&&m.gid===S.gid){toast('The host ended the game');leave()}return}
   if(!m.s||!Array.isArray(m.s.players)||(S&&S.gid===m.s.gid&&m.s.v<S.v))return;
   const k=m.now-Date.now();skew=skew===null||Math.abs(k-skew)>4000?k:Math.max(k,skew-5);
+  for(const k of['n','len','streak','lives','got','best','hint'])if(m.s[k]!=null)m.s[k]=+m.s[k]||0;
   S=m.s;if(kids()&&S.set.cats.some(k=>'afyms'.includes(k))){toast('That game has grown-up cards, and kids mode is on here');return leave()}
   if(!P(me)){if(m.s.gone?.includes(me)){toast('You were removed from the game');return leave()}if(Date.now()-startedAt>1500){startedAt=Date.now();post('p',{t:'join',p:me,n:store.get('name'),mic:micOn()})}}
   render()}
@@ -864,14 +873,18 @@ const noLink=()=>blocked||OWNER&&!addr||!/^https?:$/.test(location.protocol);
 addEventListener('securitypolicyviolation',e=>{if(/connect/.test(e.effectiveDirective)&&!blocked){blocked=true;render()}});
 const joinURL=()=>(OWNER?`http://${addr}:${location.port||80}/`:location.href.split('#')[0])+'#'+live.code;
 function qr(){if(noLink()||!window.qrcode)return'';try{const q=qrcode(0,'M');q.addData(joinURL());q.make();return`<div class="qr">${q.createSvgTag({cellSize:4,margin:0,scalable:true})}</div>`}catch{return''}}
-const top=()=>`<div class="top"><span class="who">${esc(live.code)}${isUp()?'':' · reconnecting…'}</span>${B('mute',mute?'Sound off':'Sound on')}${B('menu',menu?'Close':'Menu')}</div>${menu?`<div class="menu">${host()&&S&&!['lobby','final'].includes(S.phase)?B('do',S.set.auto?'Skip this card':'Skip this turn','','data-t="pass"')+B('do','Finish the game now','','data-t="finish"'):''}${host()&&OWNER&&(S?.tv||S?.set.auto)?B('do',S.set.novo?'Turn the host voice on':'Turn the host voice off','','data-t="vox"'):''}${host()&&S?.tv?B('do',S.set.nomus?'Turn TV music on':'Turn TV music off','','data-t="mus"'):''}${host()&&!S?.kid&&unsaved().length?B('keepall',`Save your mates' cards (${unsaved().length})`):''}${B('leave',host()?'End game for everyone':'Leave game')}</div>`:''}`;
+const top=()=>`<div class="top"><span class="who">${esc(live.code)}${isUp()?'':' · reconnecting…'}</span>${B('mute',mute?'Sound off':'Sound on')}${B('menu',menu?'Close':'Menu')}</div>${menu?`<div class="menu">${host()&&S&&!['lobby','final'].includes(S.phase)?B('do',S.set.auto?'Skip this card':'Skip this turn','','data-t="pass"')+B('do','Finish the game now','','data-t="finish"'):''}${host()&&(OWNER||voxPack)&&(S?.tv||S?.set.auto)?B('do',S.set.novo?'Turn the host voice on':'Turn the host voice off','','data-t="vox"'):''}${host()&&S?.tv?B('do',S.set.nomus?'Turn TV music on':'Turn TV music off','','data-t="mus"'):''}${host()&&!S?.kid&&unsaved().length?B('keepall',`Save your mates' cards (${unsaved().length})`):''}${B('leave',host()?'End game for everyone':'Leave game')}</div>`:''}`;
+const tvPage=()=>location.host+location.pathname.replace(/[^/]*$/,'')+'tv.html';
+const tvOn=()=>`<p class="live mid"><b>TV connected.</b> ${S.tv===2?'Sound comes from the TV.':'Press OK on the TV remote for sound. Until then the host talks through this phone.'}</p>`;
+/* online the TV and this phone find each other by a four-letter code. Once linked, they stay linked */
+const tvBox=()=>S.tv?tvOn()+`<div class="mid">${B('tvoff','Disconnect the TV','quiet')}</div>`:tvc()?`<div class="live mid"><p><b>Looking for your TV, ${tvc()}.</b></p><p>Open <b class="url long">${esc(tvPage())}</b> in its web browser.</p></div><div class="mid">${B('tvoff','Use a different TV','quiet')}</div>`:`<div class="live mid"><p><b>Got a TV?</b> Open <b class="url long">${esc(tvPage())}</b> in its web browser. Scan the code it shows, or type its four letters here.</p><div class="row"><input id="tvc" maxlength="4" autocapitalize="characters" autocomplete="off" spellcheck="false" placeholder="TV code" aria-label="TV code">${B('tvlink','Connect','','style="flex:none"')}</div></div>`;
 const clock=()=>`<div class="top" id="clock">${S?.solo?lives():''}<div class="time"><i></i></div><span class="big secs"></span></div>`;
 
 const V={
 home(){const h=location.hash.slice(1).toUpperCase(),c=/^[A-Z]{4}$/.test(h)?h:'';
   return['mix',`<div class="hero"><h1>Come again?</h1>${face()}<p class="say">It sounds like nonsense until you say it out loud.</p></div>
   <label class="push"><span class="small"><b>Your name</b></span><input id="name" maxlength="12" autocomplete="nickname" placeholder="What your mates call you" value="${esc(store.get('name')||'')}"></label>
-  ${c?B('join','Join game '+c,'main',`data-v="${c}"`)+B('home','Not that game','quiet'):`${GUEST?B('joinscr','Join a game','main')+B('solo','Practise solo'):`${B('host',kids()?'Start a kids game':'Start a game','main')}<div class="row">${B('joinscr','Join a game')}${B('solo','Practise solo')}</div><div class="row">${B('settings','Settings','quiet')}${B('cards','Cards and kids mode','quiet')}</div>`}`}`]},
+  ${c?B('join','Join game '+c,'main',`data-v="${c}"`)+B('home','Not that game','quiet'):`${GUEST?B('joinscr','Join a game','main')+B('solo','Practise solo'):`${B('host',kids()?'Start a kids game':'Start a game','main')}<div class="row">${B('joinscr','Join a game')}${B('solo','Practise solo')}</div><div class="row">${B('settings','Settings','quiet')}${B('cards','Cards and kids mode','quiet')}</div>${!LOCAL&&!blocked&&/^https?:$/.test(location.protocol)&&innerWidth>=900?B('astv','Use this screen as the TV','quiet'):''}`}`}`]},
 join(){return['mix',`<h2>Type the code</h2><p>It's on the phone of whoever started the game.</p><input id="code" class="code" maxlength="4" autocapitalize="characters" autocomplete="off" aria-label="Game code" spellcheck="false"><div class="row push">${B('home','Back')}${B('join','Join','main')}</div>`]},
 mine(){return['mix',`<h2>Your own cards</h2><p>In-jokes, nicknames, that thing Dave said in Magaluf. One card per line: the gibberish, an equals sign, then the answer. Add a second equals sign for a hint.</p><textarea id="mine" rows="9" placeholder="Pea sir than chips = Pizza and chips = Saturday tea">${esc(store.get('mine')||'')}</textarea><p class="small">Saved on this phone only. Turn on "Your own cards" when you start a game. Kids mode hides them.</p><div class="row push">${B('cards','Back')}${B('savemine','Save','main')}</div>`]},
 cards(){const on=kids(),n=k=>list(k).length,off=store.get('off')||[];
@@ -891,7 +904,7 @@ wait(){const late=blocked||Date.now()-startedAt>9000;return['mix',`<div class="h
 lobby(){const s=S.set,h=host(),n=h?cards(s.cats).length:0,opt=(k,vals)=>`<div class="pick">${vals.map(([v,t])=>B('set',t,'',`data-k="" data-key="${k}" data-v="${v}" aria-pressed="${k==='cats'?s.cats.includes(v):(s[k]||0)===v}"`)).join('')}</div>`;
   const late=!isUp()&&(blocked||Date.now()-startedAt>9000);
   return['mix',`${top()}<div><p class="mid"><b>${h&&!noLink()?'Mates: point your camera here':'Game code'}</b></p><p class="big code">${esc(live.code)}</p></div>${h&&OWNER&&addr===''?'<p class="live">This phone isn\'t on Wi-Fi. Connect it, or turn on its hotspot and have your mates join that. The QR code will appear here.</p>':''}${h&&OWNER&&addr?'<p class="mid small">Everyone needs to be on the same Wi-Fi as this phone. Mates with the app can tap <b>Join a game</b> instead of scanning.</p>':''}${late?`<p class="live">${blocked?'Phones can\'t link up inside Claude. Use the Android app, or put the game file online, then your mates can join. Solo practice works here.':"Can't reach the game relay yet. Check your signal, or switch between Wi-Fi and mobile data."}</p>`:''}
-  ${h?qr()+(noLink()?'':B('copy',window.Phone?'Send the join link':'Copy the join link','quiet')):''}${h&&OWNER&&addr?(S.tv?`<p class="live mid"><b>TV connected.</b> ${S.tv===2?'Sound comes from the TV.':'Press OK on the TV remote for sound. Until then the host talks through this phone.'}</p>`:`<p class="live mid">Got a TV? Open <b class="url">${addr}:${location.port||80}/tv</b> in its web browser.</p>`):''}${folk(h)}${S.kid?'':`<div class="mid">${B('addcard',S.nx?.[me]?`Write another card (${S.nx[me]} so far)`:'Write a card for this game')}</div>`}${keepBox()}
+  ${h?qr()+(noLink()?'':B('copy',window.Phone?'Send the join link':'Copy the join link','quiet')):''}${h&&OWNER&&addr?(S.tv?tvOn():`<p class="live mid">Got a TV? Open <b class="url">${addr}:${location.port||80}/tv</b> in its web browser.</p>`):h&&!LOCAL&&!noLink()?tvBox():''}${folk(h)}${S.kid?'':`<div class="mid">${B('addcard',S.nx?.[me]?`Write another card (${S.nx[me]} so far)`:'Write a card for this game')}</div>`}${keepBox()}
   ${h?`<div class="set"><div><b>Cards</b>${opt('cats',Object.entries(KIND).filter(([k])=>packs().includes(k)))}<p class="small" style="margin-top:8px">${n} cards in play${kids()?'. Kids mode is on, so the 18+ packs are hidden':''}</p></div><div><b>How do you want to play?</b>${opt('mode',[[0,'One of us hosts'],[1,'The TV hosts'],[2,'1 v everyone']])}<p class="small" style="margin-top:8px">${s.hot?'One person in the hot seat guesses out loud, over and over, until they crack it. Everyone else can see the answer.':s.auto?`${S.players.filter(p=>p.on).length>1?'Nobody reveals, so everyone plays. Great for two.':`On your own you get three lives, and the clock speeds up as you go.${store.get('best')?` Best so far: <b>${+store.get('best')}</b>`:' Beat your best score.'}`}${S.tv?'':' No TV connected yet, but you can still play on your phones.'}`:'Players take turns to see the answers and judge.'}</p></div>${s.auto?`<div><b>Who checks the answer?</b>${opt('check',[[0,'Type it'],...(canMic()||S.players.some(p=>p.mic)?[[2,'Say it']]:[]),[1,'A mate checks']])}<p class="small" style="margin-top:8px">${s.check===2?(l=>l.length?`Buzz, then say it out loud. Microphones on: ${l.map(p=>esc(p.n)).join(', ')}. ${P(me)?.mic?'This phone listens for anyone without one, so keep it in the middle.':'Anyone without one types instead.'}`:'No microphones are on yet, so everyone will be typing.')(S.players.filter(p=>p.on&&p.mic)):s.check?'You shout it, and one mate is shown the answer to judge. They get a point for it.':'Shout it, then type it. The game checks it, and spelling can be a bit off. The mic on your keyboard works too.'}</p>${s.check===2&&canMic()?`<ul class="list" style="margin-top:10px">${micRow()}</ul>`:''}</div><div><b>Cards per game</b>${opt('len',[[10,'10'],[15,'15'],[20,'20']])}</div>`:''}<div${s.auto?' hidden':''}><b>Time per turn</b>${opt('secs',[[45,'45 sec'],[60,'60 sec'],[90,'90 sec']])}</div><div${s.auto?' hidden':''}><b>Turns each</b>${opt('rounds',[[1,'1 turn'],[2,'2 turns'],[3,'3 turns']])}<p class="small" style="margin-top:8px">How many goes everyone gets ${s.hot?'in the hot seat':'as the revealer'}</p></div><div><b>Teams</b>${opt('teams',[[0,'Off'],[2,'2 teams'],[4,'4 teams']])}</div><div><b>Extras</b><ul class="list ex">${[['wiz','Wizard mode','Harry Potter cards, houses and spells'],['pow',s.wiz?'Spells':'Power-ups','Freeze, peek or double. One of each per player'],['fast','Speed bonus','+2 if you buzz within 5 seconds, +1 within 10'],['voice','Daft voices','Say it like a pirate, a chicken, a sat nav...'],['forf','Forfeits','Last place gets a dare. Ruder with the 18+ packs on']].map(([k,t,d])=>`<li><span><b>${t}</b><small>${d}</small></span><button data-a="extra" data-v="${k}" class="sw" role="switch" aria-checked="${!!s[k]}" aria-label="${t}"></button></li>`).join('')}</ul></div></div>${B('do',S.players.filter(p=>p.on).length>1?'Start the game':s.auto?'Play on your own':'Waiting for a mate to join','main push stay',`data-t="start" ${S.players.filter(p=>p.on).length>(s.auto?0:1)?'':'disabled'}`)}`
   :`${canMic()?`<ul class="list">${micRow()}</ul>`:''}<p class="mid push"><b>You're in.</b> Waiting for ${esc(name(S.host))} to start.</p>`}`]},
 seecards(){const n=unsaved().length;return['m',`<div class="top"><span class="who">Mates' cards</span>${B('seedone','Done')}</div><p>Saved cards go into their own pack, <b>Saved cards</b>, ready for any game you host.</p>${n?B('keepall',n>1?`Save all ${n}`:'Save it','main'):''}<ul class="list">${extra.map((c,i)=>`<li><span><b>${esc(c.a)}</b><small>${esc(c.g)}</small><small>${esc(c.h)}</small></span>${isSaved(c)?'<b>Saved</b>':B('keepone','Save','slim',`data-v="${i}" aria-label="Save ${esc(c.a)}"`)}${B('binone','Bin','slim bin',`data-v="${i}" aria-label="Bin ${esc(c.a)}"`)}</li>`).join('')||'<li><span>No cards left.</span></li>'}</ul>`]},
@@ -935,7 +948,7 @@ function fx(a,b){if(!a||a.gid!==b.gid)return;const r=b.rev===me,bub=$('.bubble')
   if(b.nudge>a.nudge){SFX.close();bub?.classList.add('shake');if(b.hot?r:!r){vib([30,30,30]);toast('SO CLOSE!')}}
   if(b.hint>a.hint&&b.card?.g===a.card?.g)SFX.beep();
   if(b.solo&&(b.ev?.n||0)>(a.ev?.n||0)&&b.ev.k==='life')toast('You won back a life!');
-  if(host()&&OWNER&&!mute&&S.tv!==2&&(b.set.auto||b.tv)&&!b.set.novo)hostTalk(ac,a,b,w=>b.card?.i?clip(ac,b.card.i,w,5):b.card&&setTimeout(()=>speak('It was, '+b.card.a),1500));
+  if(host()&&(OWNER||voxPack)&&!mute&&S.tv!==2&&(b.set.auto||b.tv)&&!b.set.novo)hostTalk(ac,a,b,w=>b.card?.i?clip(ac,b.card.i,w,5):b.card&&setTimeout(()=>speak('It was, '+b.card.a),1500));
   if(b.hot&&b.phase==='ready'&&a.phase!=='ready'&&r)vib([80,60,80]);
   if(b.judge===me&&a.judge!==me){vib([60,40,60]);toast('You\'re the judge for this one')}
   if(b.phase==='recap'&&a.phase!=='recap'){SFX.end();vib(400)}
@@ -972,6 +985,9 @@ const A={
   pickgame(b){const g=found?.[+b.dataset.v],n=keepName();if(!g||!n)return;if(g.v!==APPV)return toast('Update the app on both phones first');joinGame(g.code,n,`ws://${g.at}/mqtt`)},
   again(){found=null;look()},
   async byaddr(){const a=($('#addr')?.value||'').trim().replace(/^https?:\/\//,'').replace(/\/.*$/,'');if(!/^\d{1,3}(\.\d{1,3}){3}(:\d{2,5})?$/.test(a))return toast('It looks like 192.168.1.23:8080');await look(a.includes(':')?a:a+':8080');if(found?.length)A.pickgame({dataset:{v:0}});else toast('No game there. Is it in the lobby?');render()},
+  tvlink(){const c=($('#tvc')?.value||'').trim().toUpperCase();if(!/^[A-Z]{4}$/.test(c))return toast('The TV shows four letters');store.set('tvc',c);push();render()},
+  tvoff(){toTV({over:1,code:live.code,gid:S.gid});store.set('tvc',null);S.tv=0;tvSeen=0;commit()},
+  astv(){location.href='tv.html'},
   settings(){scr='settings'},
   mic(){setMic(!micOn())},
   matecards(){store.set('matecards',mateCards()?0:1)},
@@ -1004,13 +1020,20 @@ const A={
 };
 app.addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b||b.disabled||b.dataset.a==='buzz')return;A[b.dataset.a]?.(b);render()});
 app.addEventListener('pointerdown',e=>{const b=e.target.closest('#buzz');if(b&&!b.disabled)A.buzz(b)});
-app.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.tagName==='INPUT')app.querySelector('.main')?.click();if((e.key==='Enter'||e.key===' ')&&e.target.id==='buzz'&&!e.repeat)A.buzz(e.target)});
+app.addEventListener('keydown',e=>{if(e.key==='Enter'&&e.target.id==='tvc')return A.tvlink();if(e.key==='Enter'&&e.target.tagName==='INPUT')app.querySelector('.main')?.click();if((e.key==='Enter'||e.key===' ')&&e.target.id==='buzz'&&!e.repeat)A.buzz(e.target)});
 app.addEventListener('input',e=>{if(e.target.id==='name')store.set('name',e.target.value.trim()?clean(e.target.value):null)});
 $('#typer').addEventListener('submit',e=>{e.preventDefault();const x=$('#ti').value.trim();if(!x||S?.buzz!==me)return;send({t:'type',x,g:S.card?.g});$('#ti').value=''});
-addEventListener('hashchange',()=>{if(!live){scr='home';render()}});
+/* scanning the TV's code opens the game with #TV=ABCD on the end */
+function tvHash(){const c=/^#TV=([A-Z]{4})$/i.exec(location.hash);if(!c||LOCAL)return;store.set('tvc',c[1].toUpperCase());try{history.replaceState(null,'',location.pathname+location.search)}catch{location.hash=''}
+  setTimeout(()=>toast(host()?'TV linked':'TV linked. Now start a game'),300);if(host()&&S)push()}
+/* that can leave the same game open in two tabs, so the newest tab takes over and the old one bows out */
+const tab=uid();
+addEventListener('storage',e=>{if(e.key!=='ca-tab'||!host())return;const t=store.get('tab');if(!t||t.id===tab||t.code!==live.code)return;relays.forEach(r=>r.end());relays=[];wasUp=false;live=null;S=null;menu=false;scr='home';render();toast('Your game is open in another tab')});
+addEventListener('hashchange',()=>{tvHash();if(!live){scr='home';render()}});
 document.addEventListener('visibilitychange',()=>{if(document.hidden||!live)return;awake();relays.forEach(r=>{if(!r.up&&!r.dead){r.wait=300;r.open()}});onUp()});
 
 /* come straight back in after a refresh or a locked phone */
+tvHash();
 {const s=store.get('seat'),h=location.hash.slice(1).toUpperCase();
  if(s&&Date.now()-s.t<4*36e5&&(!/^[A-Z]{4}$/.test(h)||h===s.code)){if(s.host&&s.S){live={code:s.code,host:true};extra=store.get('extra')||[];S=s.S;S.v+=50;if(S.run){S.at=Date.now()}begin()}else if(!s.host)joinGame(s.code,s.n,s.relay)}}
 render();
